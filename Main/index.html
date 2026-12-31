@@ -17,14 +17,6 @@
       <span>Z</span><span>z</span><span>z</span>
     </div>
 
-    <!-- Upload model prompt (shown if no model found) -->
-    <div id="model-upload-panel" class="glass-panel hidden">
-      <div class="upload-icon">🧸</div>
-      <h3>3D model topilmadi</h3>
-      <p>Iltimos, <code>.vrm</code> yoki <code>.glb</code> fayl yuklang</p>
-      <label class="btn btn-primary" for="model-file-input">3D model yuklash</label>
-      <input type="file" id="model-file-input" accept=".vrm,.glb" hidden />
-    </div>
   </div>
 
   <!-- TOP BAR -->
@@ -58,11 +50,6 @@
       <label class="field-label" for="api-key-input">Gemini API kaliti</label>
       <input type="password" id="api-key-input" placeholder="AIza..." autocomplete="off" />
       <p class="hint">Kalit faqat brauzeringizda (localStorage) saqlanadi.</p>
-
-      <label class="field-label" for="model-file-input-2">3D model (.vrm / .glb)</label>
-      <label class="btn btn-secondary" for="model-file-input-2">Fayl tanlash</label>
-      <input type="file" id="model-file-input-2" accept=".vrm,.glb" hidden />
-      <p id="model-status" class="hint">Model yuklanmagan</p>
 
       <div class="toggle-row">
         <span>Ovozli javob (TTS)</span>
@@ -107,8 +94,7 @@
   {
     "imports": {
       "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
-      "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/",
-      "@pixiv/three-vrm": "https://cdn.jsdelivr.net/npm/@pixiv/three-vrm@2.1.0/lib/three-vrm.module.js"
+      "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
     }
   }
   </script>
