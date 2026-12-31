@@ -315,25 +315,6 @@ function findMorphs(root) {
   return result;
 }
 
-/* ------------- Model upload wiring (two inputs: in-scene + settings) ------------- */
-
-function wireModelInput(inputEl) {
-  inputEl.addEventListener('change', async (e) => {
-    const file = e.target.files[0];
-    if (!file) return;
-    const url = URL.createObjectURL(file);
-    try {
-      await loadModelFromURL(url);
-    } catch (err) {
-      console.error(err);
-      toast('Model yuklashda xatolik: fayl buzilgan yoki noto\u2018g\u2018ri formatda', 'error');
-      setModelStatus('Yuklashda xatolik', 'err');
-    }
-  });
-}
-wireModelInput(document.getElementById('model-file-input'));
-wireModelInput(document.getElementById('model-file-input-2'));
-
 /* ------------------------------------------------------------
    4. ANIMATION STATE MACHINE
    ------------------------------------------------------------ */
