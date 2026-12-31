@@ -6,9 +6,8 @@
    ============================================================ */
 
 import * as THREE from 'three';
-import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { FBXLoader } from 'three/addons/loaders/FBXLoader.js';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-import { VRMLoaderPlugin, VRMUtils } from '@pixiv/three-vrm';
 
 /* ------------------------------------------------------------
    0. CONSTANTS & STATE
@@ -20,7 +19,17 @@ const STORAGE_KEY_TTS = 'chibi_tts_enabled';
 const IDLE_TO_SLEEP_MS = 45_000; // 45s of no interaction -> sleep
 const BLINK_MIN_MS = 3000;
 const BLINK_MAX_MS = 5000;
-const DEFAULT_MODEL_PATHS = ['models/character.vrm', 'models/character.glb'];
+// Bitta personajning modulli FBX qismlari. Chest02 va Scarf02 alternativ variantlar;
+ // bir vaqtda yuklanmaydi, aks holda kiyimlar ustma-ust tushadi.
+const CHARACTER_PARTS = [
+  'models/SKM_M_BaseBody.fbx',
+  'models/SKM_M_AnimeAdventurer_Face.fbx',
+  'models/SKM_M_AnimeAdventurer_Arms01.fbx',
+  'models/SKM_M_AnimeAdventurer_Chest01.fbx',
+  'models/SKM_M_AnimeAdventurer_Legs01.fbx',
+  'models/SKM_M_AnimeAdventurer_Scarf01.fbx',
+  'models/SKM_M_AnimeAdventurer_Waist01.fbx',
+];
 
 const MOOD_META = {
   idle:  { emoji: '🙂', label: 'tinch' },
@@ -31,7 +40,7 @@ const MOOD_META = {
 };
 
 const state = {
-  avatar: null,          // { root, vrm|null, kind: 'vrm'|'glb', bones:{}, morphs:{} }
+  avatar: null,          // { root, vrm:null, kind:'fbx', bones:{}, morphs:{} }
   currentAnim: 'idle',
   lastInteraction: Date.now(),
   clock: new THREE.Clock(),
@@ -159,117 +168,82 @@ function onResize() {
 }
 
 /* ------------------------------------------------------------
-   3. MODEL LOADING (VRM or GLB)
+   3. BUILT-IN FBX CHARACTER (NO EXTERNAL UPLOAD)
    ------------------------------------------------------------ */
 
-const loader = new GLTFLoader();
-loader.register((parser) => new VRMLoaderPlugin(parser));
+const fbxLoader = new FBXLoader();
 
-const modelUploadPanel = document.getElementById('model-upload-panel');
-const modelStatusEl = document.getElementById('model-status');
-
-function setModelStatus(text, kind) {
-  if (!modelStatusEl) return;
-  modelStatusEl.textContent = text;
-  modelStatusEl.className = 'hint' + (kind ? ` ${kind}` : '');
+function loadFBXPart(path) {
+  return fbxLoader.loadAsync(path);
 }
 
 async function tryLoadDefaultModel() {
-  for (const path of DEFAULT_MODEL_PATHS) {
-    try {
-      const res = await fetch(path, { method: 'HEAD' });
-      if (res.ok) {
-        await loadModelFromURL(path);
-        return true;
-      }
-    } catch (_) { /* file missing, try next */ }
+  try {
+    const parts = await Promise.all(CHARACTER_PARTS.map(loadFBXPart));
+    const root = new THREE.Group();
+    root.name = 'AnimeAdventurer_CompleteCharacter';
+
+    parts.forEach((part, index) => {
+      part.name = CHARACTER_PARTS[index].split('/').pop().replace('.fbx', '');
+      part.traverse((obj) => {
+        if (obj.isMesh || obj.isSkinnedMesh) {
+          obj.castShadow = true;
+          obj.receiveShadow = false;
+          if (obj.material) {
+            const materials = Array.isArray(obj.material) ? obj.material : [obj.material];
+            materials.forEach((material) => {
+              material.side = THREE.DoubleSide;
+              material.needsUpdate = true;
+            });
+          }
+        }
+      });
+      root.add(part);
+    });
+
+    // Keep all modular parts together and normalize the assembled character once.
+    const bounds = new THREE.Box3().setFromObject(root);
+    const size = new THREE.Vector3();
+    bounds.getSize(size);
+    if (!Number.isFinite(size.y) || size.y <= 0) {
+      throw new Error('FBX qismlaridan yaroqli 3D model hosil bo‘lmadi');
+    }
+    const scaleFactor = 1.5 / size.y;
+    root.scale.setScalar(scaleFactor);
+
+    const scaledBounds = new THREE.Box3().setFromObject(root);
+    const center = new THREE.Vector3();
+    scaledBounds.getCenter(center);
+    root.position.set(-center.x, -scaledBounds.min.y, -center.z);
+
+    scene.add(root);
+    const bones = findBones(root);
+    const morphs = findMorphs(root);
+    state.avatar = { root, vrm: null, kind: 'fbx', bones, morphs };
+    state.currentAnim = 'idle';
+    root.userData.baseY = root.position.y;
+    root.userData.baseScale = root.scale.x;
+    updateMoodUI('idle');
+    toast('FBX personaj qismlari bitta model sifatida yuklandi', 'success');
+    return true;
+  } catch (err) {
+    console.error('FBX personajini yuklashda xatolik:', err);
+    toast('FBX personaj yuklanmadi. models/ papkasi va FBX teksturalarini tekshiring.', 'error', 7000);
+    return false;
   }
-  modelUploadPanel.classList.remove('hidden');
-  setModelStatus('Model yuklanmagan');
-  return false;
 }
 
 function disposeCurrentAvatar() {
-  if (state.avatar && state.avatar.root) {
-    scene.remove(state.avatar.root);
-    state.avatar.root.traverse((obj) => {
-      if (obj.geometry) obj.geometry.dispose();
-      if (obj.material) {
-        const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
-        mats.forEach((m) => m.dispose());
-      }
-    });
-  }
-  state.avatar = null;
-}
-
-function loadModelFromURL(url) {
-  return new Promise((resolve, reject) => {
-    loader.load(
-      url,
-      (gltf) => {
-        try {
-          const vrm = gltf.userData.vrm;
-          disposeCurrentAvatar();
-
-          let root;
-          let kind;
-          if (vrm) {
-            VRMUtils.removeUnnecessaryVertices(gltf.scene);
-            VRMUtils.removeUnnecessaryJoints(gltf.scene);
-            root = vrm.scene;
-            kind = 'vrm';
-            // VRM models commonly face +Z toward viewer when authored to spec;
-            // many exported chibi models face -Z. Rotate to face camera.
-            root.rotation.y = Math.PI;
-          } else {
-            root = gltf.scene;
-            kind = 'glb';
-          }
-
-          root.traverse((obj) => {
-            if (obj.isMesh) {
-              obj.castShadow = true;
-              obj.receiveShadow = false;
-            }
-          });
-
-          // Auto-scale & ground the model based on its bounding box
-          const box = new THREE.Box3().setFromObject(root);
-          const size = new THREE.Vector3();
-          box.getSize(size);
-          const targetHeight = 1.5;
-          const scaleFactor = size.y > 0 ? targetHeight / size.y : 1;
-          root.scale.setScalar(scaleFactor);
-
-          const box2 = new THREE.Box3().setFromObject(root);
-          root.position.y -= box2.min.y;
-          const center = new THREE.Vector3();
-          box2.getCenter(center);
-          root.position.x -= center.x;
-          root.position.z -= center.z;
-
-          scene.add(root);
-
-          const bones = findBones(root);
-          const morphs = findMorphs(root);
-
-          state.avatar = { root, vrm: vrm || null, kind, bones, morphs };
-          state.currentAnim = 'idle';
-          updateMoodUI('idle');
-
-          modelUploadPanel.classList.add('hidden');
-          setModelStatus('Model yuklandi ✓', 'ok');
-          toast('3D model muvaffaqiyatli yuklandi', 'success');
-          resolve(state.avatar);
-        } catch (err) {
-          reject(err);
-        }
-      },
-      undefined,
-      (err) => reject(err)
-    );
+  if (!state.avatar?.root) return;
+  scene.remove(state.avatar.root);
+  state.avatar.root.traverse((obj) => {
+    if (obj.geometry) obj.geometry.dispose();
+    if (obj.material) {
+      const materials = Array.isArray(obj.material) ? obj.material : [obj.material];
+      materials.forEach((material) => material.dispose());
+    }
   });
+  state.avatar = null;
 }
 
 // Best-effort bone discovery across naming conventions (VRM humanoid / Mixamo / generic)
@@ -297,6 +271,31 @@ function findBones(root) {
   return map;
 }
 
+// FBX body parts can contain separate copies of the same armature.
+// Mirror the driven bone rotations so every skinned part moves together.
+function syncCompositeBones(root, canonicalBones) {
+  if (!canonicalBones) return;
+  const patterns = {
+    head: /head$/i,
+    neck: /neck$/i,
+    hips: /hips$|pelvis$/i,
+    spine: /spine(?!.*(1|2|3))$|chest$/i,
+    rightUpperArm: /right.*(upper)?arm$|arm_r$|r_arm$|rightarm$/i,
+    leftUpperArm: /left.*(upper)?arm$|arm_l$|l_arm$|leftarm$/i,
+    rightUpperLeg: /right.*(upper)?leg$|leg_r$|r_leg$|upleg.*r/i,
+    leftUpperLeg: /left.*(upper)?leg$|leg_l$|l_leg$|upleg.*l/i,
+  };
+  root.traverse((obj) => {
+    if (!obj.isBone) return;
+    for (const [key, pattern] of Object.entries(patterns)) {
+      const source = canonicalBones[key];
+      if (source && obj !== source && pattern.test(obj.name || '')) {
+        obj.quaternion.copy(source.quaternion);
+      }
+    }
+  });
+}
+
 // Discover morph targets (blink / mouth) on any mesh in the hierarchy
 function findMorphs(root) {
   const result = { blinkMeshes: [], mouthMeshes: [] };
@@ -315,25 +314,6 @@ function findMorphs(root) {
   });
   return result;
 }
-
-/* ------------- Model upload wiring (two inputs: in-scene + settings) ------------- */
-
-function wireModelInput(inputEl) {
-  inputEl.addEventListener('change', async (e) => {
-    const file = e.target.files[0];
-    if (!file) return;
-    const url = URL.createObjectURL(file);
-    try {
-      await loadModelFromURL(url);
-    } catch (err) {
-      console.error(err);
-      toast('Model yuklashda xatolik: fayl buzilgan yoki noto\u2018g\u2018ri formatda', 'error');
-      setModelStatus('Yuklashda xatolik', 'err');
-    }
-  });
-}
-wireModelInput(document.getElementById('model-file-input'));
-wireModelInput(document.getElementById('model-file-input-2'));
 
 /* ------------------------------------------------------------
    4. ANIMATION STATE MACHINE
@@ -468,10 +448,9 @@ function animateAvatar(dt, elapsed) {
     bones.leftUpperArm.rotation.z = THREE.MathUtils.lerp(bones.leftUpperArm.rotation.z, 0, dt * 4);
   }
 
+  syncCompositeBones(root, bones);
   animateBlink(dt, vrm, morphs);
   animateMouth(vrm, morphs);
-
-  if (vrm && vrm.update) vrm.update(dt);
 }
 
 function animateBlink(dt, vrm, morphs) {
