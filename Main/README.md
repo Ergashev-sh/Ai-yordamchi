@@ -1,40 +1,43 @@
 # Chibi Shaxsiy AI Yordamchi
 
-Three.js + Gemini API asosidagi 3D chibi AI yordamchi veb-ilova. Build qilish shart emas — to'g'ridan-to'g'ri brauzerda ishlaydi.
+Three.js + Gemini API asosidagi 3D AI yordamchi veb-ilova. Ilova GitHub ichidagi FBX qismlaridan bitta Anime Adventurer personajini avtomatik yig‘adi. Foydalanuvchidan alohida model yuklash talab qilinmaydi.
 
 ## Ishga tushirish
 
-1. Bu papkani biror joyga ochib oling.
-2. `models/` papkasiga o'zingizning `.glb` yoki `.vrm` faylingizni qo'yib, nomini `character.glb` yoki `character.vrm` qiling (ixtiyoriy — fayl bo'lmasa, ilova ochilganda yuklash tugmasini ko'rsatadi).
-3. **Muhim:** fayllarni `file://` orqali to'g'ridan-to'g'ri ochib bo'lmaydi (CORS/module xatosi chiqadi). Mahalliy server kerak, masalan:
-   - VS Code: "Live Server" kengaytmasi bilan `index.html`ni oching, yoki
-   - Terminalda: `python3 -m http.server 8080` keyin brauzerda `http://localhost:8080` oching.
-4. O'ng yuqoridagi ⚙️ sozlamalar tugmasini bosib, **Gemini API kalitingizni** kiriting (https://aistudio.google.com/apikey dan tekin olasiz). Kalit faqat brauzeringizning `localStorage`'ida saqlanadi.
+1. `Main/` papkasini loyiha sifatida oching.
+2. `models/` papkasini o‘zgartirmang: personaj qismlari va ularga tegishli teksturalar shu yerda bo‘lishi kerak.
+3. `index.html` faylini `file://` orqali emas, mahalliy HTTP server orqali oching:
+   - VS Code'da Live Server kengaytmasidan foydalaning; yoki
+   - terminalda `python -m http.server 8080` buyrug‘ini bajaring va `http://localhost:8080` manzilini oching.
+4. ⚙️ sozlamalar bo‘limiga Gemini API kalitini kiriting. Kalit brauzer `localStorage`'ida saqlanadi.
 
-## Chibi modelni qanday olish mumkin
+## 3D personaj tuzilishi
 
-Sizdagi rasmni (front/side/back reference sheet) quyidagi bepul xizmatlardan biriga yuklab, GLB formatda 3D modelga aylantiring:
+`app.js` quyidagi FBX qismlarini bitta Three.js guruhiga yuklaydi:
 
-- **Krea.ai** (krea.ai/apps/ai-3d-model-generator) — bepul akkaunt, kuniga ~4 ta generatsiya
-- **Tripo3D** (tripo3d.ai) — bepul tarif bor, character sheet uchun yaxshi natija beradi, auto-rig imkoniyati ham bor
-- **Meshy.ai** — bepul tarif bor
+- `SKM_M_BaseBody.fbx` — asosiy tana
+- `SKM_M_AnimeAdventurer_Face.fbx` — yuz
+- `SKM_M_AnimeAdventurer_Arms01.fbx` — qo‘llar
+- `SKM_M_AnimeAdventurer_Chest01.fbx` — ko‘krak/tana kiyimi
+- `SKM_M_AnimeAdventurer_Legs01.fbx` — oyoqlar
+- `SKM_M_AnimeAdventurer_Scarf01.fbx` — sharf
+- `SKM_M_AnimeAdventurer_Waist01.fbx` — bel qismi
 
-Yuklab olingan `.glb` faylni `models/character.glb` deb nomlab shu papkaga qo'ying, yoki ilovaning o'zidan "3D model yuklash" tugmasi orqali tanlang.
+`Chest02` va `Scarf02` fayllari alternativ variantlar bo‘lgani uchun bir vaqtda yuklanmaydi. Tashqi model faylini tanlash yoki yuklash interfeysi olib tashlangan.
 
-> Eslatma: agar model rigged (skeleton bilan) bo'lmasa, yurish/to'lqinlanish animatsiyalari ishlamasligi mumkin — ilova mavjud suyaklarni avtomatik qidiradi (Hips, Spine, Head, UpperArm, UpperLeg va h.k. nomlariga mos keladiganlarini), lekin topa olmasa faqat tana holati (pozitsiya/aylanish) bilan animatsiya qiladi.
+FBX qismlari alohida armaturaga ega bo‘lsa, bir xil nomli suyaklar animatsiya vaqtida sinxronlashtiriladi. Yakuniy ko‘rinish FBX fayllaridagi geometriya, rig va teksturalarning o‘zaro mosligiga bog‘liq.
 
 ## Fayllar
 
-- `index.html` — asosiy sahifa
-- `style.css` — qorong'u glassmorphism dizayn
-- `app.js` — 3D sahna, animatsiya holat mashinasi, Gemini chat, TTS/STT
-- `models/` — `.glb`/`.vrm` fayllaringiz shu yerga
+- `index.html` — sahifa va Three.js import map
+- `style.css` — interfeys dizayni
+- `app.js` — 3D sahna, FBX personaj yig‘ilishi, animatsiya, Gemini chat va ovoz
+- `models/` — FBX personaj qismlari va teksturalar
 
 ## Xususiyatlar
 
-- Holatlar: `idle`, `walk`, `wave`, `happy`, `sleep` (45 soniya harakatsizlikdan keyin avtomatik uxlab qoladi, Zzz effekti bilan)
-- Har 3–5 soniyada avtomatik ko'z pirpiratish (VRM blendshape yoki GLB morph target orqali, topilsa)
-- Gemini javobi oxiridagi `[tag]`ni frontend avtomatik o'qib, mos animatsiyani ishga tushiradi
-- Brauzer TTS (`SpeechSynthesis`) orqali ovozli javob + taxminiy lip-sync (og'iz morph target/VRM "aa" ifodasi orqali)
-- Mikrofon tugmasi (`SpeechRecognition`) orqali ovozli savol
-- Xatoliklar (noto'g'ri API kalit, internet uzilishi, model topilmasligi) chiroyli toast bildirishnomalar bilan ko'rsatiladi
+- `idle`, `walk`, `wave`, `happy`, `sleep` holatlari
+- 45 soniya harakatsizlikdan keyin uyqu holati
+- FBX armaturalaridagi mos suyaklarni sinxron animatsiya qilish
+- Gemini javobidan animatsiya tegini aniqlash
+- Brauzer TTS va mikrofon orqali nutqni aniqlash (brauzer qo‘llab-quvvatlashiga bog‘liq)
